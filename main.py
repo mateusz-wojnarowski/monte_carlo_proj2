@@ -1,61 +1,46 @@
-import math
-import random
-
+import numpy as np
 S_0=100
 r=0.05
 sigma2=0.125
 K=100
 
-def cena_rok_Z(Z,S_0,r,sigma2):
-    return S_0*math.exp((r-sigma2/2)+math.sqrt(sigma2)*Z) #S_1
+def cena_za_rok(Z,S_0,r,sigma2):
+    return S_0*np.exp((r-sigma2/2)+np.sqrt(sigma2)*Z) #S_1
+
+
+
 #jensens po raz 2: E[exp(sZ)]= e^s2/2 > 1 =e^0=exp(sE[Z])
 #w S1 odejmujemy -s2/2 zeby popzbyc sie nier. z jensena i E[S1]=S0 e^r
-def zysk_rok(S_1,K):
-    return max(S_1-K,0)
+
+def zysk_za_rok(S_1,K):
+    return np.maximum(S_1-K,0) #W
 
 def zysk_dzis(W,r):
-    return math.exp(-r)*W
-#test dla jednego
-Z=0.5
-S_1=cena_rok_Z(Z,S_0,r,sigma2)
-W=zysk_rok(S_1,K)
-D=zysk_dzis(W,r)
-print(f"zysk za rok, Z={Z} : {W}, wartosc dzis: {D}")
+    return np.exp(-r)*W #D
 
-
-
-
-#usrednianie ceny kupony
-#srednią z Z/ z S_1/ z wartosci dzis
-N=10000
-suma_D=0
-suma_W=0
-suma_Z=0
-suma_S=0
-for _ in range(N):
-    Z=random.gauss(0,1)
-    suma_Z+=Z #0
-    S_1=cena_rok_Z(Z,S_0,r,sigma2)
-    suma_S+=S_1
-    W=zysk_rok(S_1,K)
-    suma_W+=W
+def symulacja_cmc(N):
+    Z=np.random.normal(0,1,N)
+    S_1=cena_za_rok(Z,S_0,r,sigma2)
+    W=zysk_za_rok(S_1,K)
     D=zysk_dzis(W,r)
-    suma_D+=D
+    cena=np.mean(D)
+    s=np.std(D,ddof=1) #ddof1
+    SE=s/np.sqrt(N)
+    return cena,SE
 
+N = 10000
+M = 200
+wynik_cmc = [symulacja_cmc(N) for _ in range(M)]
+np_cmc = np.array(wynik_cmc)
+srednie_cmc = np_cmc[:, 0]
+srednia_cmc = np.mean(srednie_cmc)
+se_kol_cmc = np_cmc[:, 1]
+SE_cmc = np.mean(se_kol_cmc)
+std_cmc = np.std(srednie_cmc, ddof=1)
 
-srednia_dzis=suma_D/N
-srednia_rok=suma_W/N
-srednia_Z=suma_Z/N
-srednia_S=suma_S/N
-print(f"srednia po dzis: {srednia_dzis:.2f}")
-zysk_srednia_rok=zysk_dzis(srednia_rok,r)
-print(f"srednia po rok: {zysk_srednia_rok:.2f}") # to samo, bo E( dyskt .. ) =dyskont(E(..))
-zysk_srednia_Z = zysk_dzis(zysk_rok(cena_rok_Z(srednia_Z,S_0,r,sigma2),K),r)
-print(f"srednia po Z: {zysk_srednia_Z}")
-print(f"srednia po S_1: {zysk_dzis(zysk_rok(srednia_S,K),r):.2f}")
-# jen: wyp EX <= E wyp X, wyp- f. wypukla
-#srednia_dzis=srednia po rok, bo liniowe
-#srednia po S1, tu wyp to dyskont i wyplata za rok : zysk rok
-# zysk_rok(E[S1])<=E[zysk_rok(S1)]
-#srednia po Z najmniejsza bo jensen 2 razy:
-# cena akcji o zysk rok E[Z] < jen dla cena < jen dla zysk_rok< E(zysk(S1))
+min_cmc, max_cmc = np.min(srednie_cmc), np.max(srednie_cmc)
+
+print(f"CMC srednia: {srednia_cmc:.4f}, SE: {SE_cmc:.4f}")
+print(f" przewidywany jako średnia z {M} SE: {SE_cmc:.2f}, min {np.min(se_kol_cmc):.2f}, max{np.max(se_kol_cmc):.2f}")
+print(f" zaobserwowany jako odchylenie {M} cen: {std_cmc:.2f} , min {min_cmc:.2f}, max{max_cmc:.2f}"
+)

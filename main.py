@@ -7,13 +7,14 @@ K=100
 def cena_za_rok(Z,S_0,r,sigma2):
     return S_0*np.exp((r-sigma2/2)+np.sqrt(sigma2)*Z) #S_1
 
-
-
-#jensens po raz 2: E[exp(sZ)]= e^s2/2 > 1 =e^0=exp(sE[Z])
-#w S1 odejmujemy -s2/2 zeby popzbyc sie nier. z jensena i E[S1]=S0 e^r
-
 def zysk_za_rok(S_1,K):
     return np.maximum(S_1-K,0) #W
+
+
+def zysk_z_bariera(ceny, K, C):
+    if np.max(ceny) >= C: #przepada kupon
+        return 0
+    return np.maximum(ceny[-1] - K, 0)
 
 def zysk_dzis(W,r):
     return np.exp(-r)*W #D
@@ -40,7 +41,27 @@ std_cmc = np.std(srednie_cmc, ddof=1)
 
 min_cmc, max_cmc = np.min(srednie_cmc), np.max(srednie_cmc)
 
-print(f"CMC srednia: {srednia_cmc:.4f}, SE: {SE_cmc:.4f}")
+print(f"CMC srednia z {M} uruchomien: {srednia_cmc:.4f}, SE jednego uruchomienia: {SE_cmc:.4f}")
 print(f" przewidywany jako średnia z {M} SE: {SE_cmc:.2f}, min {np.min(se_kol_cmc):.2f}, max{np.max(se_kol_cmc):.2f}")
 print(f" zaobserwowany jako odchylenie {M} cen: {std_cmc:.2f} , min {min_cmc:.2f}, max{max_cmc:.2f}"
 )
+
+# podzial czasu na n kawalkow
+
+def cena_k_za_rok(suma_k, k, n, S_0, r, sigma2):
+    Bkn=suma_k/np.sqrt(n)
+    S_k=S_0*np.exp((r-sigma2/2)*(k/n) + np.sqrt(sigma2)*Bkn)
+    return S_k
+
+def ceny_partial_za_rok(Z, S_0, r, sigma2):
+    n=Z.shape[0]
+    sumy= np.cumsum(Z)
+    S_partial= [cena_k_za_rok(sumy[i], i+1,n, S_0,r,sigma2) for i in range(n)]
+    return np.array(S_partial)
+
+Z_test = np.array([0.8,1,0,-0.5])
+S_partial = ceny_partial_za_rok(Z_test, S_0, r, sigma2)
+print(S_partial)
+for C in [150, np.inf, 120]:
+    wartosc = zysk_dzis(zysk_z_bariera(S_partial, K, C), r)
+    print(f"C={C}: wartosc kuponu dzis = {wartosc:.2f}")

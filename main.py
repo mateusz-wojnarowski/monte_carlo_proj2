@@ -4,6 +4,7 @@ r=0.05
 sigma2=0.125
 K=100
 
+
 def cena_za_rok(Z,S_0,r,sigma2):
     return S_0*np.exp((r-sigma2/2)+np.sqrt(sigma2)*Z) #S_1
 
@@ -12,9 +13,9 @@ def zysk_za_rok(S_1,K):
 
 
 def zysk_z_bariera(ceny, K, C):
-    if np.max(ceny) >= C: #przepada kupon
-        return 0
-    return np.maximum(ceny[-1] - K, 0)
+    najwyzsza = np.max(ceny, axis=1)
+    zysk = np.maximum(ceny[:, -1] - K, 0)
+    return np.where(najwyzsza >= C, 0, zysk)
 
 def zysk_dzis(W,r):
     return np.exp(-r)*W #D
@@ -53,15 +54,37 @@ def cena_k_za_rok(suma_k, k, n, S_0, r, sigma2):
     S_k=S_0*np.exp((r-sigma2/2)*(k/n) + np.sqrt(sigma2)*Bkn)
     return S_k
 
-def ceny_partial_za_rok(Z, S_0, r, sigma2):
-    n=Z.shape[0]
-    sumy= np.cumsum(Z)
-    S_partial= [cena_k_za_rok(sumy[i], i+1,n, S_0,r,sigma2) for i in range(n)]
-    return np.array(S_partial)
+#def ceny_partial_za_rok(Z, S_0, r, sigma2):
+#    n=Z.shape[0]
+#    sumy= np.cumsum(Z)
+#    S_partial= [cena_k_za_rok(sumy[i], i+1,n, S_0,r,sigma2) for i in range(n)]
+#    return np.array(S_partial)
 
-Z_test = np.array([0.8,1,0,-0.5])
-S_partial = ceny_partial_za_rok(Z_test, S_0, r, sigma2)
-print(S_partial)
-for C in [150, np.inf, 120]:
-    wartosc = zysk_dzis(zysk_z_bariera(S_partial, K, C), r)
-    print(f"C={C}: wartosc kuponu dzis = {wartosc:.2f}")
+def ceny_partial_za_rok(Z, S_0, r, sigma2):
+    n=Z.shape[1]
+    k = np.arange(1, n+1)
+    sumy=np.cumsum(Z, axis=1)
+    return cena_k_za_rok(sumy, k, n, S_0, r, sigma2)
+
+#Z_test = np.array([0.8,1,0,-0.5])
+#S_partial = ceny_partial_za_rok(Z_test, S_0, r, sigma2)
+#print(S_partial)
+#for C in [150, np.inf, 120]:
+#    wartosc = zysk_dzis(zysk_z_bariera(S_partial, K, C), r)
+#    print(f"C={C}: wartosc kuponu dzis = {wartosc:.2f}")
+
+
+
+
+
+
+def symulacja_cmc_bariera(N, n, C):
+    Z=np.random.normal(0,1,(N, n)) #Nxn
+    ceny = ceny_partial_za_rok(Z, S_0, r, sigma2)
+    W=zysk_z_bariera(ceny, K, C)
+    D=zysk_dzis(W,r)
+    cena=np.mean(D)
+    s=np.std(D, ddof=1)
+    SE=s/np.sqrt(N)
+    return cena, SE
+

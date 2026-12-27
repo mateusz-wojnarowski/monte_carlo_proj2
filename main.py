@@ -93,7 +93,7 @@ def symulacja_antytetyczna(N,C):
     D = (D_plus + D_minus) / 2
     cena=np.mean(D)
     s=np.std(D, ddof=1)
-    SE=s/np.sqrt(N/np.sqrt(2))
+    SE=s/np.sqrt(N/2)
     return cena, SE
 for C in [np.inf, 150, 120]:
     cena, SE = symulacja_antytetyczna(N, C)

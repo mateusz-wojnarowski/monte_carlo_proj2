@@ -18,6 +18,15 @@ def zysk_z_bariera(ceny, K, C):
 def zysk_dzis(W,r):
     return np.exp(-r)*W #D
 
+def licz_cena_se(wartosci):
+    cena=np.mean(wartosci)
+    s=np.std(wartosci,ddof=1)
+    #wartosci musza byc z nzal. losowań
+    SE=s/np.sqrt(len(wartosci))
+    return cena, SE
+
+
+
 def symulacja_cmc(N):
     Z=np.random.normal(0,1,N)
     S_1=cena_za_rok(Z,S_0,r,sigma2)
@@ -75,10 +84,7 @@ def symulacja_cmc_bariera(N, n, C):
     ceny = ceny_partial_za_rok(Z, S_0, r, sigma2)
     W=zysk_z_bariera(ceny, K, C)
     D=zysk_dzis(W,r)
-    cena=np.mean(D)
-    s=np.std(D, ddof=1)
-    SE=s/np.sqrt(N)
-    return cena, SE
+    return licz_cena_se(D)
 
 def wartosci_kuponu(Z, C):
     ceny = ceny_partial_za_rok(Z, S_0, r, sigma2)
@@ -90,11 +96,8 @@ def symulacja_antytetyczna(N,C):
     Z = np.random.normal(0, 1, (pary, 1))
     D_plus = wartosci_kuponu(Z, C)
     D_minus = wartosci_kuponu(-Z, C)
-    D = (D_plus + D_minus) / 2
-    cena=np.mean(D)
-    s=np.std(D, ddof=1)
-    SE=s/np.sqrt(N/2)
-    return cena, SE
+    D_srednia = (D_plus + D_minus) / 2
+    return licz_cena_se(D_srednia)
 for C in [np.inf, 150, 120]:
     cena, SE = symulacja_antytetyczna(N, C)
     print(f"antytetyczna, C={C}: cena={cena:.2f}, SE={SE:.3f}")
@@ -110,13 +113,11 @@ def symulacja_kontrolne(N,n,C):
     #poprawka:
     c=-np.cov(D,X)[0,1]/np.var(X,ddof=1) #uz. skad...
     D_poprawka=D+c*X
-    cena=np.mean(D_poprawka)
-    s=np.std(D_poprawka, ddof=1)
-    SE=s/np.sqrt(N)
-    return cena, SE
+    return licz_cena_se(D_poprawka)
 
 
 for C in [np.inf, 150, 120]:
     cena, SE = symulacja_kontrolne(N,1, C)
     print(f"kontrolne, C={C}: cena={cena:.2f}, SE={SE:.3f}")
+
 

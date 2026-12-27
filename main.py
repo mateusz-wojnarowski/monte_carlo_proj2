@@ -98,3 +98,25 @@ def symulacja_antytetyczna(N,C):
 for C in [np.inf, 150, 120]:
     cena, SE = symulacja_antytetyczna(N, C)
     print(f"antytetyczna, C={C}: cena={cena:.2f}, SE={SE:.3f}")
+
+
+
+
+
+def symulacja_kontrolne(N,n,C):
+    Z = np.random.normal(0, 1, (N, n))
+    D=wartosci_kuponu(Z, C)
+    X=np.sum(Z, axis=1)/np.sqrt(n)
+    #poprawka:
+    c=-np.cov(D,X)[0,1]/np.var(X,ddof=1) #uz. skad...
+    D_poprawka=D+c*X
+    cena=np.mean(D_poprawka)
+    s=np.std(D_poprawka, ddof=1)
+    SE=s/np.sqrt(N)
+    return cena, SE
+
+
+for C in [np.inf, 150, 120]:
+    cena, SE = symulacja_kontrolne(N,1, C)
+    print(f"kontrolne, C={C}: cena={cena:.2f}, SE={SE:.3f}")
+

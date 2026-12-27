@@ -4,13 +4,11 @@ r=0.05
 sigma2=0.125
 K=100
 
-
 def cena_za_rok(Z,S_0,r,sigma2):
     return S_0*np.exp((r-sigma2/2)+np.sqrt(sigma2)*Z) #S_1
 
 def zysk_za_rok(S_1,K):
     return np.maximum(S_1-K,0) #W
-
 
 def zysk_z_bariera(ceny, K, C):
     najwyzsza = np.max(ceny, axis=1)
@@ -39,7 +37,6 @@ srednia_cmc = np.mean(srednie_cmc)
 se_kol_cmc = np_cmc[:, 1]
 SE_cmc = np.mean(se_kol_cmc)
 std_cmc = np.std(srednie_cmc, ddof=1)
-
 min_cmc, max_cmc = np.min(srednie_cmc), np.max(srednie_cmc)
 
 print(f"CMC srednia z {M} uruchomien: {srednia_cmc:.4f}, SE jednego uruchomienia: {SE_cmc:.4f}")
@@ -73,11 +70,6 @@ def ceny_partial_za_rok(Z, S_0, r, sigma2):
 #    wartosc = zysk_dzis(zysk_z_bariera(S_partial, K, C), r)
 #    print(f"C={C}: wartosc kuponu dzis = {wartosc:.2f}")
 
-
-
-
-
-
 def symulacja_cmc_bariera(N, n, C):
     Z=np.random.normal(0,1,(N, n)) #Nxn
     ceny = ceny_partial_za_rok(Z, S_0, r, sigma2)
@@ -88,3 +80,21 @@ def symulacja_cmc_bariera(N, n, C):
     SE=s/np.sqrt(N)
     return cena, SE
 
+def wartosci_kuponu(Z, C):
+    ceny = ceny_partial_za_rok(Z, S_0, r, sigma2)
+    W = zysk_z_bariera(ceny, K, C)
+    return zysk_dzis(W, r)
+
+def symulacja_antytetyczna(N,C):
+    pary = N // 2
+    Z = np.random.normal(0, 1, (pary, 1))
+    D_plus = wartosci_kuponu(Z, C)
+    D_minus = wartosci_kuponu(-Z, C)
+    D = (D_plus + D_minus) / 2
+    cena=np.mean(D)
+    s=np.std(D, ddof=1)
+    SE=s/np.sqrt(N/np.sqrt(2))
+    return cena, SE
+for C in [np.inf, 150, 120]:
+    cena, SE = symulacja_antytetyczna(N, C)
+    print(f"antytetyczna, C={C}: cena={cena:.2f}, SE={SE:.3f}")

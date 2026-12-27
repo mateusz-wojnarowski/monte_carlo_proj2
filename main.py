@@ -1,5 +1,5 @@
 import numpy as np
-
+from scipy.stats import chi2, norm
 #parametry projektu
 S_0=100
 r=0.05
@@ -62,15 +62,66 @@ def powtorz_symulacje(metoda,N,n,C,M):
     ceny, bledy=np.array([metoda(N, n, C) for _ in range(M)]).T
     return np.mean(ceny), np.std(ceny, ddof=1), np.mean(bledy)
 
+# --- stratyfikacja, przez claude ---
+
+def losuj_z_warstwy(i, ile, n, m):
+    """Losuje 'ile' przyszlosci z i-tej z m rownie prawdopodobnych warstw (i = 1, ..., m)."""
+    U = np.random.uniform(0, 1, ile)
+    p = (i - 1 + U) / m
+    if n == 1:
+        # warstwy to przedzialy na osi Z (wyklad 3, slajd 34)
+        return norm.ppf(p).reshape(ile, 1)
+    # warstwy to pierscienie (opis projektu, punkt 2.2)
+    xi = np.random.normal(0, 1, (ile, n))
+    kierunek = xi / np.linalg.norm(xi, axis=1, keepdims=True)
+    dlugosc = np.sqrt(chi2.ppf(p, n)).reshape(ile, 1)
+    return dlugosc * kierunek
+
+def licz_warstwy(liczby_losowan, n, C):
+    """Cena i SE, gdy z i-tej warstwy pochodzi liczby_losowan[i-1] przyszlosci."""
+    m = len(liczby_losowan)
+    ceny, bledy = np.array([
+        licz_cena_se(wartosci_kuponu(losuj_z_warstwy(i, ile, n, m), C))
+        for i, ile in enumerate(liczby_losowan, start=1)
+    ]).T
+    cena = np.mean(ceny)
+    SE = np.sqrt(np.sum(bledy**2)) / m
+    return cena, SE
+
+def symulacja_warstwowa_prop(N, n, C, m=10):
+    """Alokacja proporcjonalna: tyle samo losowan w kazdej warstwie."""
+    return licz_warstwy([N // m] * m, n, C)
+
+def symulacja_warstwowa_opt(N, n, C, m=10, czesc_pilotazu=0.1, minimum=10):
+    """Alokacja optymalna: wiecej losowan tam, gdzie wartosci bardziej skacza."""
+    # pilotaz: szacujemy odchylenie w kazdej warstwie
+    ile_pilotaz = int(N * czesc_pilotazu) // m
+    s = np.array([
+        np.std(wartosci_kuponu(losuj_z_warstwy(i, ile_pilotaz, n, m), C), ddof=1)
+        for i in range(1, m + 1)
+    ])
+    if np.sum(s) == 0:
+        s = np.ones(m)
+    # pilotaz wliczamy w N; kazda warstwa dostaje co najmniej 'minimum' losowan
+    do_podzialu = N - ile_pilotaz * m - minimum * m
+    liczby_losowan = minimum + (do_podzialu * s / np.sum(s)).astype(int)
+    return licz_warstwy(liczby_losowan, n, C)
 
 
-C = np.inf
-srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_cmc_bariera, N, 1, C, M)
-print(f"zwykle CMC:   srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
-srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_antytetyczna, N, 1, C, M)
-print(f"antytetyczna: srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
-srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_kontrolne, N, 1, C, M)
-print(f"kontrolna:    srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+for metoda in [symulacja_cmc_bariera, symulacja_antytetyczna, symulacja_kontrolne]:
+    for C in [np.inf, 150, 120]:
+        srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
+        print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
+              f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+for metoda in [symulacja_warstwowa_prop, symulacja_warstwowa_opt]:
+    for C in [np.inf, 150, 120]:
+        srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
+        print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
+              f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+#------------------
 
+
+#porownanie z dokladna cena
+#
 
 

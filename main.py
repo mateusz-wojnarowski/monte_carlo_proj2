@@ -57,3 +57,20 @@ def symulacja_kontrolne(N,n,C):
     c=-np.cov(D,X)[0,1]/np.var(X,ddof=1) #uz. skad...
     D_poprawka=D+c*X
     return licz_cena_se(D_poprawka)
+
+def powtorz_symulacje(metoda,N,n,C,M):
+    ceny, bledy=np.array([metoda(N, n, C) for _ in range(M)]).T
+    return np.mean(ceny), np.std(ceny, ddof=1), np.mean(bledy)
+
+
+
+C = np.inf
+srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_cmc_bariera, N, 1, C, M)
+print(f"zwykle CMC:   srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_antytetyczna, N, 1, C, M)
+print(f"antytetyczna: srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+srednia, odchylenie, srednie_SE = powtorz_symulacje(symulacja_kontrolne, N, 1, C, M)
+print(f"kontrolna:    srednia={srednia:.3f}, odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+
+
+

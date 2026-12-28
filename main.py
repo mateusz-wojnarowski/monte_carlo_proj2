@@ -62,8 +62,12 @@ def powtorz_symulacje(metoda,N,n,C,M):
     ceny, bledy=np.array([metoda(N, n, C) for _ in range(M)]).T
     return np.mean(ceny), np.std(ceny, ddof=1), np.mean(bledy)
 
-# --- stratyfikacja, przez claude ---
 
+
+
+
+# --- stratyfikacja, przez claude ---
+#-----------------------------------
 def losuj_z_warstwy(i, ile, n, m):
     """Losuje 'ile' przyszlosci z i-tej z m rownie prawdopodobnych warstw (i = 1, ..., m)."""
     U = np.random.uniform(0, 1, ile)
@@ -118,10 +122,13 @@ for metoda in [symulacja_warstwowa_prop, symulacja_warstwowa_opt]:
         srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
         print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
               f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
-#------------------
+#----------------------------------------
 
+def cena_black_scholes(S,K,r,sigma2):
+    sigma=np.sqrt(sigma2)
+    d1=(np.log(S/K)+r+(sigma2/2))/sigma
+    d2=d1-sigma
+    cena=S*norm.cdf(d1)-K*np.exp(-r)*norm.cdf(d2)
+    return cena #to juz cena dzisiejsza
 
-#porownanie z dokladna cena
-#
-
-
+print(f"dokladna z bc: n=1 {cena_black_scholes(S_0, K, r, sigma2):.4f}")

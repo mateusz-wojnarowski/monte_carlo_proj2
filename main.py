@@ -115,16 +115,6 @@ def symulacja_warstwowa_opt(N, n, C, m=10, czesc_pilotazu=0.1, minimum=10):
     return licz_warstwy(liczby_losowan, n, C)
 
 
-for metoda in [symulacja_cmc_bariera, symulacja_antytetyczna, symulacja_kontrolne]:
-    for C in [np.inf, 150, 120]:
-        srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
-        print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
-              f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
-for metoda in [symulacja_warstwowa_prop, symulacja_warstwowa_opt]:
-    for C in [np.inf, 150, 120]:
-        srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
-        print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
-              f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
 #----------------------------------------
 
 def cena_black_scholes(S,K,r,sigma2):
@@ -134,4 +124,17 @@ def cena_black_scholes(S,K,r,sigma2):
     cena=S*norm.cdf(d1)-K*np.exp(-r)*norm.cdf(d2)
     return cena #to juz cena dzisiejsza
 
-print(f"dokladna z bc: n=1 {cena_black_scholes(S_0, K, r, sigma2):.4f}")
+if __name__ == "__main__":
+
+    print(f"dokladna z bc: n=1 {cena_black_scholes(S_0, K, r, sigma2):.4f}")
+
+    for metoda in [symulacja_cmc_bariera, symulacja_antytetyczna, symulacja_kontrolne]:
+        for C in [np.inf, 150, 120]:
+            srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
+            print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
+                  f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")
+    for metoda in [symulacja_warstwowa_prop, symulacja_warstwowa_opt]:
+        for C in [np.inf, 150, 120]:
+            srednia, odchylenie, srednie_SE = powtorz_symulacje(metoda, N, 1, C, M)
+            print(f"{metoda.__name__}, C={C}: srednia={srednia:.3f}, "
+                  f"odchylenie cen={odchylenie:.3f}, srednie SE={srednie_SE:.3f}")

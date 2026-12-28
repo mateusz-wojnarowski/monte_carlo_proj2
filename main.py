@@ -10,6 +10,9 @@ K=100
 N = 10000
 M = 200
 
+#ziarno
+np.random.seed(1410)
+
 #wycena kuponu
 def ceny_akcji(Z, S_0, r, sigma2):
     n=Z.shape[1] #w n chiwlach

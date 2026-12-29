@@ -61,17 +61,26 @@ def powtorz_symulacje(metoda,N,n,C,M):
     ceny, bledy=np.array([metoda(N, n, C) for _ in range(M)]).T
     return np.mean(ceny), np.std(ceny, ddof=1), np.mean(bledy)
 
+def zbierz_symulacje(metoda,N,n,C,M): #to samo co powtorz ale tylko pare zwracam
+    ceny, bledy=np.array([metoda(N, n, C) for _ in range(M)]).T
+    return ceny, bledy
 
-
+def pokrycie(ceny, bledy, cena_dokladna): # dla tabeli 6
+    d=np.abs(ceny-cena_dokladna)
+    tablica=d<1.96*bledy
+    return np.mean(tablica) #0.95 chce
 
 
 # --- stratyfikacja, przez claude ---
 #-----------------------------------
-def losuj_z_warstwy(i, ile, n, m):
-    """Losuje 'ile' przyszlosci z i-tej z m rownie prawdopodobnych warstw (i = 1, ..., m)."""
+def losuj_z_warstwy(i, ile, n, m, pierscienie=False):
+    """Losuje 'ile' przyszlosci z i-tej z m rownie prawdopodobnych warstw (i = 1, ..., m).
+
+    pierscienie=True wymusza pierscienie takze dla n = 1 (do tabeli 8).
+    """
     U = np.random.uniform(0, 1, ile)
     p = (i - 1 + U) / m
-    if n == 1:
+    if n == 1 and not pierscienie:
         # warstwy to przedzialy na osi Z (wyklad 3, slajd 34)
         return norm.ppf(p).reshape(ile, 1)
     # warstwy to pierscienie (opis projektu, punkt 2.2)
@@ -80,27 +89,27 @@ def losuj_z_warstwy(i, ile, n, m):
     dlugosc = np.sqrt(chi2.ppf(p, n)).reshape(ile, 1)
     return dlugosc * kierunek
 
-def licz_warstwy(liczby_losowan, n, C):
+def licz_warstwy(liczby_losowan, n, C, pierscienie=False):
     """Cena i SE, gdy z i-tej warstwy pochodzi liczby_losowan[i-1] przyszlosci."""
     m = len(liczby_losowan)
     ceny, bledy = np.array([
-        licz_cena_se(wartosci_kuponu(losuj_z_warstwy(i, ile, n, m), C))
+        licz_cena_se(wartosci_kuponu(losuj_z_warstwy(i, ile, n, m, pierscienie), C))
         for i, ile in enumerate(liczby_losowan, start=1)
     ]).T
     cena = np.mean(ceny)
     SE = np.sqrt(np.sum(bledy**2)) / m
     return cena, SE
 
-def symulacja_warstwowa_prop(N, n, C, m=10):
+def symulacja_warstwowa_prop(N, n, C, m=10, pierscienie=False):
     """Alokacja proporcjonalna: tyle samo losowan w kazdej warstwie."""
-    return licz_warstwy([N // m] * m, n, C)
+    return licz_warstwy([N // m] * m, n, C, pierscienie)
 
-def symulacja_warstwowa_opt(N, n, C, m=10, czesc_pilotazu=0.1, minimum=10):
+def symulacja_warstwowa_opt(N, n, C, m=10, czesc_pilotazu=0.1, minimum=10, pierscienie=False):
     """Alokacja optymalna: wiecej losowan tam, gdzie wartosci bardziej skacza."""
     # pilotaz: szacujemy odchylenie w kazdej warstwie
     ile_pilotaz = int(N * czesc_pilotazu) // m
     s = np.array([
-        np.std(wartosci_kuponu(losuj_z_warstwy(i, ile_pilotaz, n, m), C), ddof=1)
+        np.std(wartosci_kuponu(losuj_z_warstwy(i, ile_pilotaz, n, m, pierscienie), C), ddof=1)
         for i in range(1, m + 1)
     ])
     if np.sum(s) == 0:
@@ -108,7 +117,7 @@ def symulacja_warstwowa_opt(N, n, C, m=10, czesc_pilotazu=0.1, minimum=10):
     # pilotaz wliczamy w N; kazda warstwa dostaje co najmniej 'minimum' losowan
     do_podzialu = N - ile_pilotaz * m - minimum * m
     liczby_losowan = minimum + (do_podzialu * s / np.sum(s)).astype(int)
-    return licz_warstwy(liczby_losowan, n, C)
+    return licz_warstwy(liczby_losowan, n, C, pierscienie)
 
 
 #----------------------------------------

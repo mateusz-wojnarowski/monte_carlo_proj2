@@ -9,10 +9,6 @@ K=100
 #parametry symulacji
 N = 10000
 M = 200
-
-#ziarno
-np.random.seed(1410)
-
 #wycena kuponu
 def ceny_akcji(Z, S_0, r, sigma2):
     n=Z.shape[1] #w n chiwlach
@@ -125,6 +121,11 @@ def cena_black_scholes(S,K,r,sigma2):
     return cena #to juz cena dzisiejsza
 
 if __name__ == "__main__":
+
+    #ziarno
+    np.random.seed(1410)
+
+
 
     print(f"dokladna z bc: n=1 {cena_black_scholes(S_0, K, r, sigma2):.4f}")
 

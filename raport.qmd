@@ -1,18 +1,394 @@
 ---
-title: "Test raportu"
+title: "Redukcja wariancji w wycenie opcji"
+subtitle: "Metody Monte Carlo"
+author: "Mateusz Wojnarowski"
+date: 2026-12-31
+date-format: "MMMM YYYY"
 lang: pl
-format: typst
+number-sections: true
+format:
+  typst:
+    papersize: a4
+    margin:
+      x: 2.5cm
+      y: 2.5cm
+    fontsize: 11pt
+    include-in-header:
+      text: |
+        #set figure(placement: auto)
+        #show figure.where(kind: "quarto-float-tbl"): set figure(placement: none)
+        #set table(inset: (x: 6pt, y: 4.5pt))
+        #show math.equation.where(block: false): box
 execute:
   echo: false
   warning: false
 ---
 
-tekst, latex, bla bla $SE = \frac{s}{\sqrt{N}}$.
+```{python}
+#| include: false
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from wykresy import (slownik_metod, rys_wyplaty_w_warstwach, rys_liczba_warstw_panele,
+                     rys_cena, rys_redukcja)
+
+def liczba(x, miejsca):
+    return f"{x:.{miejsca}f}".replace(".", ",")
+
+def pokaz(wiersze, naglowki, szerokosci):
+    kreski = ["-" * 20 * s + ":" for s in szerokosci]
+    kreski[0] = ":" + "-" * 20 * szerokosci[0]
+    linie = [naglowki, kreski] + wiersze
+    return Markdown("\n".join("| " + " | ".join(linia) + " |" for linia in linie))
+
+bariery = {np.inf: "\\infty", 150: "150", 120: "120"}
+porownanie = pd.read_csv("wyniki/tab_porownanie_M20.csv").set_index(["metoda", "n", "C"])
+teoria = pd.read_csv("wyniki/tab_teoria_n1.csv").set_index("C")
+
+def tabela_n1(C):
+    wiersze = []
+    for metoda, styl in slownik_metod.items():
+        w = porownanie.loc[(metoda, 1, C)]
+        redukcja, ze_wzoru = "1", "1"
+        if metoda != "cmc":
+            redukcja = f"{liczba(w['redukcja'], 3)} ± {liczba(w['niepewnosc'], 3)}"
+            ze_wzoru = liczba(teoria.loc[C, metoda], 3)
+        wiersze.append([styl["nazwa"], liczba(w["cena"], 3), liczba(w["wariancja"], 7), redukcja, ze_wzoru])
+    return pokaz(wiersze, ["metoda", "cena", "wariancja", "redukcja", "ze wzoru"], [10, 4, 5, 6, 4])
+
+def tabela_n20_n50(C):
+    wiersze = []
+    for metoda, styl in slownik_metod.items():
+        wiersz = [styl["nazwa"]]
+        for n in [20, 50]:
+            w = porownanie.loc[(metoda, n, C)]
+            wiersz += [liczba(w["cena"], 3), liczba(w["wariancja"], 7), liczba(w["redukcja"], 2)]
+        wiersze.append(wiersz)
+    nowa_linia = " `#linebreak()`{=typst} "
+    naglowki = [f"$n = {n}${nowa_linia}{kolumna}" for n in [20, 50] for kolumna in ["cena", "wariancja", "redukcja"]]
+    return pokaz(wiersze, ["metoda"] + naglowki, [27, 9, 11, 10, 9, 11, 10])
+```
+
+# Model i metody
+
+## Model i wypłata
+
+Opcja call daje prawo kupna akcji po roku za ustaloną z góry cenę $K$. Jeśli akcja jest wtedy droższa, właściciel opcji zarabia różnicę. Jeśli jest tańsza, nie korzysta ze swojego prawa i jego wypłata wynosi zero. W tym projekcie szacujemy dzisiejszą cenę takiej opcji i porównujemy pięć estymatorów Monte Carlo. Wszystkie szacują tę samą cenę, więc porównujemy ich wariancje przy tej samej liczbie symulacji $N$.
+
+Cenę akcji opisuje geometryczny ruch Browna
+
+$$
+S(t) = S(0)\,e^{\mu^* t + \sigma B(t)}, \qquad \mu^* = r - \frac{\sigma^2}{2}, \qquad 0 \le t \le 1,
+$$
+
+gdzie $B$ to ruch Browna, $r$ to stopa procentowa, a $\sigma$ to zmienność ceny akcji. Przyjmujemy $S(0) = 100$, $K = 100$, $r = \text{0,05}$ i $\sigma^2 = \text{0,125}$, więc $\mu^* = \text{−0,0125}$.
+
+Cenę akcji sprawdzamy w $n$ równo rozłożonych momentach $\frac{1}{n}, \frac{2}{n}, \dots, 1$. Opcja ma barierę $C$: jeśli w którymś z tych momentów cena wyniesie co najmniej $C$, opcja przepada. Wypłata zdyskontowana, czyli przeliczona na dzień zakupu opcji, to
+
+$$
+A_{n,C} = \begin{cases}
+e^{-r}\,(S(1) - K)_+ & \text{gdy } S(k/n) < C \text{ dla każdego } k = 1, \dots, n, \\
+0 & \text{w przeciwnym razie,}
+\end{cases}
+$$
+
+a szukana cena opcji to $I_{n,C} = E[A_{n,C}]$. Rozróżniamy dwa przypadki:
+
+- **opcja europejska** ($C = \infty$): bariery nie ma, liczy się tylko cena na koniec roku, więc $I_{n,\infty}$ nie zależy od $n$;
+- **opcja barierowa typu up-and-out** ($C < \infty$): liczy się cały przebieg ceny. Bariera musi być wyższa niż $K$, bo inaczej wypłata zawsze wynosiłaby zero.
+
+Dla opcji europejskiej znamy dokładną cenę. Podaje ją wzór Blacka-Scholesa
+
+$$
+I_{n,\infty} = S(0)\,\Phi(d_1) - K e^{-r}\,\Phi(d_2), \qquad
+d_1 = \frac{1}{\sigma}\left(\log\frac{S(0)}{K} + r + \frac{\sigma^2}{2}\right), \qquad d_2 = d_1 - \sigma,
+$$
+
+gdzie $\Phi$ to dystrybuanta rozkładu $\mathcal{N}(0,1)$. Dla naszych parametrów daje on 16,2632.
+
+Podobny wzór istnieje dla opcji barierowej sprawdzanej raz, na koniec roku. Od ceny opcji europejskiej trzeba odjąć część, która odpowiada cenom $S(1) \ge C$:
+
+$$
+I_{1,C} = S(0)\left(\Phi(d_1) - \Phi(d_1^C)\right) - K e^{-r}\left(\Phi(d_2) - \Phi(d_2^C)\right),
+$$
+
+gdzie $d_1^C$ i $d_2^C$ liczymy tak samo jak $d_1$ i $d_2$, ale z $C$ zamiast $K$ pod logarytmem. Otrzymujemy 7,1759 dla $C = 150$ i 1,7529 dla $C = 120$. Dla $n > 1$ wypłata zależy od wielu powiązanych ze sobą cen i równie prostego wzoru nie ma, dlatego cenę szacujemy symulacją.
+
+## Zwykłe Monte Carlo
+
+W jednej symulacji losujemy jeden przebieg ceny akcji. Losujemy niezależne $Z_1, \dots, Z_n \sim \mathcal{N}(0,1)$ i budujemy z nich ruch Browna
+
+$$
+B\left(\frac{k}{n}\right) = \frac{Z_1 + \dots + Z_k}{\sqrt{n}}, \qquad k = 1, \dots, n.
+$$
+
+Następnie wyznaczamy ceny akcji ze wzoru na $S(t)$, sprawdzamy barierę i liczymy wypłatę. Oznaczmy ją $D = A_{n,C}$. Po $N$ symulacjach mamy niezależne wypłaty $D_1, \dots, D_N$. Ich średnia szacuje cenę opcji:
+
+$$
+\hat{I}_N^{\text{CMC}} = \frac{1}{N}\sum_{i=1}^{N} D_i, \qquad \mathrm{Var}(\hat{I}_N^{\text{CMC}}) = \frac{\mathrm{Var}(D)}{N}.
+$$
+
+Wariancja estymatora mówi, jak bardzo różnią się wyniki kolejnych uruchomień. Pierwiastek z niej to odchylenie standardowe estymatora. Nieznane $\mathrm{Var}(D)$ zastępujemy wariancją wypłat z próby.
+
+## Zmienne antytetyczne
+
+Losujemy $N/2$ wektorów $Z = (Z_1, \dots, Z_n)$ i do każdego dobieramy $-Z$, który ma ten sam rozkład. Z każdej pary bierzemy średnią wypłatę, a potem uśredniamy pary:
+
+$$
+\hat{I}_N^{\text{anty}} = \frac{1}{N/2}\sum_{i=1}^{N/2} \frac{D_i^+ + D_i^-}{2}, \qquad
+\mathrm{Var}(\hat{I}_N^{\text{anty}}) = \frac{\mathrm{Var}(D) + \mathrm{Cov}(D^+, D^-)}{N},
+$$
+
+gdzie $D^+$ i $D^-$ to wypłaty dla $Z$ i dla $-Z$. Wariancja maleje, gdy ta kowariancja jest ujemna.
+
+## Zmienna kontrolna
+
+Obok wypłaty $D_i$ zapamiętujemy w każdej symulacji $X_i = B(1)$. Wiemy, że $E X = 0$, więc możemy poprawić wynik:
+
+$$
+\hat{I}_N^{\text{CV}} = \frac{1}{N}\sum_{i=1}^{N} (D_i + c X_i), \qquad c = -\frac{\mathrm{Cov}(D, X)}{\mathrm{Var}(X)}, \qquad
+\mathrm{Var}(\hat{I}_N^{\text{CV}}) = \frac{(1 - \rho^2)\,\mathrm{Var}(D)}{N},
+$$
+
+gdzie $\rho = \mathrm{Corr}(D, X)$. Podane $c$ daje najmniejszą możliwą wariancję. Nie znamy go, więc szacujemy je z tych samych symulacji. Wzór na wariancję jest wtedy przybliżeniem, dobrym dla dużego $N$.
+
+## Stratyfikacja
+
+Dzielimy zbiór wartości wektora $Z$ na $m$ równie prawdopodobnych warstw $A_1, \dots, A_m$ i z góry ustalamy, ile symulacji $N_i$ pochodzi z każdej z nich. Niech $\bar{D}_i$ oznacza średnią wypłatę z symulacji w warstwie $A_i$, a $\sigma_i^2$ wariancję wypłat w tej warstwie. Wtedy
+
+$$
+\hat{I}_N^{\text{str}} = \frac{1}{m}\sum_{i=1}^{m} \bar{D}_i, \qquad
+\mathrm{Var}(\hat{I}_N^{\text{str}}) = \frac{1}{m^2}\sum_{i=1}^{m} \frac{\sigma_i^2}{N_i}.
+$$
+
+Dla $n = 1$ warstwy to przedziały na osi, a dla $n > 1$ pierścienie, czyli zbiory wektorów $Z$ o podobnej długości. Wektor z warstwy $A_i$ losujemy tak:
+
+$$
+p = \frac{i - 1 + U}{m}, \qquad
+Z = \Phi^{-1}(p) \ \text{ dla } n = 1, \qquad
+Z = \sqrt{F_n^{-1}(p)}\,\frac{\xi}{\lVert \xi \rVert} \ \text{ dla } n > 1,
+$$
+
+gdzie $U$ ma rozkład jednostajny na $(0, 1)$, $\xi$ to wektor $n$ niezależnych zmiennych $\mathcal{N}(0, 1)$, a $F_n$ to dystrybuanta rozkładu $\chi^2_n$, czyli rozkładu $\lVert Z \rVert^2$. Wektor $\xi$ wyznacza więc tylko kierunek, a $p$ długość.
+
+Symulacje dzielimy na dwa sposoby. **Alokacja proporcjonalna** daje każdej warstwie tyle samo symulacji, a **optymalna** liczbę proporcjonalną do $\sigma_i$, czyli więcej tam, gdzie wypłaty bardziej się różnią. Wtedy
+
+$$
+\mathrm{Var}(\hat{I}_N^{\text{pa}}) = \frac{1}{N}\cdot\frac{1}{m}\sum_{i=1}^{m} \sigma_i^2, \qquad
+\mathrm{Var}(\hat{I}_N^{\text{opt}}) = \frac{1}{\text{0,9}N}\left(\frac{1}{m}\sum_{i=1}^{m} \sigma_i\right)^2 .
+$$
+
+Drugi wzór dotyczy sytuacji, gdy znamy $\sigma_i$. My szacujemy je w pilotażu, który zużywa 10% symulacji (stąd $\text{0,9}N$), więc wzór jest przybliżeniem. Każda warstwa dostaje co najmniej 10 symulacji.
+
+## Redukcja wariancji {#sec-redukcja}
+
+Metody porównujemy za pomocą redukcji wariancji względem zwykłego Monte Carlo przy tym samym $N$:
+
+$$
+\text{redukcja} = \frac{\mathrm{Var}(\hat{I}_N^{\text{CMC}})}{\mathrm{Var}(\hat{I}_N)} ,
+$$
+
+gdzie $\hat{I}_N$ to estymator badanej metody. Redukcja równa 3 oznacza, że zwykłe Monte Carlo potrzebuje 3 razy więcej symulacji, żeby osiągnąć tę samą wariancję. Wartość poniżej 1 oznacza, że metoda zwiększa wariancję.
+
+# Sprawdzenie estymatorów i wybór $N$
+
+## Sprawdzenie dla znanej ceny
+
+Dla $n = 1$ i $C = \infty$ znamy dokładną cenę, więc w tym przypadku sprawdzamy, czy metody działają poprawnie. Każdą uruchomiliśmy 1000 razy dla $N = 10\,000$. Pokrycie w tab. [-@tbl-wiarygodnosc] to odsetek przedziałów ufności $\hat{I}_N \pm \text{1,96}\sqrt{\mathrm{Var}(\hat{I}_N)}$, które zawierają dokładną cenę. Powinno wynosić ok. 95%.
 
 ```{python}
-import numpy as np
-import matplotlib.pyplot as plt
-x = np.linspace(0, 1, 10)
-plt.plot(x, x**2)
-plt.show()
+#| label: tbl-wiarygodnosc
+#| tbl-cap: "1000 uruchomień każdej metody dla $n = 1$, $C = \\infty$ i $N$ = 10 000. Cena dokładna: 16,263."
+t = pd.read_csv("wyniki/tab_wiarygodnosc_SE.csv").set_index("metoda")
+wiersze = []
+for metoda, styl in slownik_metod.items():
+    w = t.loc[metoda]
+    wiersze.append([styl["nazwa"], liczba(w["srednia cen"], 3), liczba(w["odchylenie cen"] ** 2, 5),
+                    liczba(w["srednie SE"] ** 2, 5), liczba(100 * w["pokrycie"], 1) + "%"])
+pokaz(wiersze, ["metoda", "średnia cena", "wariancja cen", "wariancja ze wzoru", "pokrycie"], [16, 8, 9, 11, 6])
 ```
+
+Średnie ceny różnią się od dokładnej o mniej niż dwa swoje odchylenia standardowe, a wariancja 1000 cen jest zbliżona do wariancji ze wzoru. Pokrycie ma przy 1000 powtórzeń odchylenie standardowe $\sqrt{\text{0,95} \cdot \text{0,05}/1000} \approx \text{0,7}$ punktu procentowego, więc otrzymane wartości od 94,2% do 95,8% są zgodne z 95%. Dalej posługujemy się wariancją ze wzoru.
+
+## Wybór $N$ i liczby powtórzeń
+
+Ze wzorów z rozdziału 1 wynika, że wariancja każdego estymatora maleje jak $1/N$, więc redukcja nie zależy od $N$. Gdy $c$ lub $\sigma_i$ szacujemy, jest to przybliżenie: przy małym $N$ pilotaż jest mały i źle szacuje $\sigma_i$. Dlatego przyjmujemy jedno, duże $N = 100\,000$. Dla $n = 1$ i $C = \infty$ zwykłe Monte Carlo ma wtedy wariancję 0,0073126 (tab. [-@tbl-n1-europejska]), czyli odchylenie standardowe $\sqrt{\text{0,0073126}} \approx \text{0,086}$. To ok. 0,5% ceny.
+
+Redukcja obliczona z symulacji też jest obarczona błędem losowym. Dlatego każdy przypadek liczymy $M = 20$ razy, niezależnie. W tabelach podajemy średnią z 20 cen, średnią z 20 wariancji oraz redukcję z odchyleniem standardowym, które wyznaczyliśmy z rozrzutu między uruchomieniami. Podawana wariancja to $\mathrm{Var}(\hat{I}_N)$, czyli wariancja jednego uruchomienia. Średnia z 20 cen ma wariancję 20 razy mniejszą.
+
+# Porównanie metod dla $n = 1$
+
+## Wyniki
+
+Porównujemy metody dla trzech wartości $C$. Pierwsza to $C = \infty$, czyli opcja europejska, dla której znamy dokładną cenę. Dwie pozostałe wybraliśmy sami. Bariera musi leżeć powyżej $K = 100$, bo inaczej wypłata zawsze wynosiłaby zero, a bardzo wysoka prawie nigdy by nie zadziałała: dla $C = 300$ i $n = 1$ opcja przepada z prawdopodobieństwem $P(S(1) \ge C) = \Phi(d_2^C)$, czyli mniejszym niż 0,1%. Wybraliśmy dwie wartości pomiędzy: łagodniejszą $C = 150$ i ostrzejszą $C = 120$. Jak często opcja wtedy przepada, pokazuje tab. [-@tbl-przepadanie].
+
+```{python}
+#| label: tbl-przepadanie
+#| tbl-cap: "Odsetek symulacji (ze 100 000), w których opcja przepada."
+t = pd.read_csv("wyniki/tab_przepadanie.csv").set_index(["C", "n"])["procent przepadlych"]
+wiersze = [[f"$C = {C}$, bariera {opis}"] + [liczba(t[(C, n)], 0) + "%" for n in [1, 50]]
+           for C, opis in [(150, "łagodniejsza"), (120, "ostrzejsza")]]
+pokaz(wiersze, ["", "$n = 1$", "$n = 50$"], [4, 2, 2])
+```
+
+Wyniki są w tab. [-@tbl-n1-europejska], [-@tbl-n1-150] i [-@tbl-n1-120]. Ostatnia kolumna to redukcja obliczona ze wzorów z rozdziału 1. Potrzebne wariancje policzyliśmy bez losowania, z miliona równo prawdopodobnych wartości $Z_1$.
+
+```{python}
+#| label: tbl-n1-europejska
+#| tbl-cap: "Porównanie metod dla $n = 1$ bez bariery, $N$ = 100 000. Cena dokładna: 16,263."
+tabela_n1(np.inf)
+```
+
+Bez bariery pomagają wszystkie metody. Stratyfikacja z alokacją optymalną zmniejsza wariancję ok. 34 razy, z proporcjonalną ok. 8 razy, zmienna kontrolna 3 razy, a zmienne antytetyczne 1,6 razy.
+
+```{python}
+#| label: tbl-n1-150
+#| tbl-cap: "Porównanie metod dla $n = 1$ i $C = 150$, $N$ = 100 000. Cena dokładna: 7,176."
+tabela_n1(150)
+```
+
+Z barierą $C = 150$ zysk z każdej metody jest mniejszy, ale stratyfikacja nadal jest najlepsza: redukcja wynosi 22 i 5,5. Najwięcej traci zmienna kontrolna, której redukcja spada z 3 do 1,25. Teraz lepsze od niej są zmienne antytetyczne.
+
+```{python}
+#| label: tbl-n1-120
+#| tbl-cap: "Porównanie metod dla $n = 1$ i $C = 120$, $N$ = 100 000. Cena dokładna: 1,753."
+tabela_n1(120)
+```
+
+Przy najniższej barierze zmienna kontrolna prawie nie pomaga, a zmienne antytetyczne dają redukcję 1,2. Wyraźny zysk daje już tylko stratyfikacja: 14 razy z alokacją optymalną i 4 razy z proporcjonalną.
+
+Każda z 15 cen różni się od dokładnej o mniej niż $\text{1,96}\sqrt{\mathrm{Var}(\hat{I}_N)/20}$. Z centralnego twierdzenia granicznego wynika, że dla poprawnego estymatora większa różnica zdarza się w ok. 5% przypadków. Redukcje z symulacji różnią się od obliczonych ze wzorów o mniej niż 1%.
+
+## Skąd bierze się redukcja
+
+Każda metoda wykorzystuje inną własność wypłaty. Wielkości, od których zależy redukcja, zebraliśmy w tab. [-@tbl-skad].
+
+```{python}
+#| label: tbl-skad
+#| tbl-cap: "Wielkości, od których zależy redukcja wariancji dla $n = 1$ i $m = 10$ warstw."
+opisy = {"I2/Var": "$I_{1,C}^2 / \\mathrm{Var}(D)$",
+         "rho": "korelacja $\\rho$ wypłaty i $B(1)$",
+         "miedzy warstwami": "część wariancji między warstwami",
+         "warstwy bez wariancji": "liczba warstw, w których $\\sigma_i = 0$"}
+wiersze = []
+for kolumna, opis in opisy.items():
+    miejsca = 0 if kolumna == "warstwy bez wariancji" else 2
+    wiersze.append([opis] + [liczba(teoria.loc[C, kolumna], miejsca) for C in bariery])
+pokaz(wiersze, ["wielkość"] + [f"$C = {napis}$" for napis in bariery.values()], [8, 3, 3, 3])
+```
+
+**Zmienne antytetyczne.** Ceny końcowe w parze spełniają $S^+(1)\,S^-(1) = S(0)^2 e^{2\mu^*}$. U nas to mniej niż $K^2$, więc najwyżej jedna z nich przekracza $K$ i zawsze $D^+ D^- = 0$. Stąd $\mathrm{Cov}(D^+, D^-) = -I_{n,C}^2$, a redukcja wynosi
+
+$$
+\frac{\mathrm{Var}(D)}{\mathrm{Var}(D) - I_{n,C}^2} .
+$$
+
+Nigdy nie jest mniejsza niż 1, a im mniejsza jest cena w porównaniu z rozrzutem wypłat, tym bliżej jej do 1.
+
+**Zmienna kontrolna.** Redukcja wynosi $1/(1 - \rho^2)$. Bez bariery większemu $B(1)$ odpowiada większa lub taka sama wypłata i korelacja wynosi 0,82. Z barierą duże $B(1)$ oznacza utratę opcji, więc korelacja spada do 0,44 dla $C = 150$ i 0,15 dla $C = 120$.
+
+**Stratyfikacja.** Wariancję wypłat można rozłożyć na dwie części. Jeśli $I_i$ to oczekiwana wypłata w warstwie $A_i$, to
+
+$$
+\mathrm{Var}(D) = \underbrace{\frac{1}{m}\sum_{i=1}^{m} \sigma_i^2}_{\text{wewnątrz warstw}} + \underbrace{\frac{1}{m}\sum_{i=1}^{m} (I_i - I_{n,C})^2}_{\text{między warstwami}} .
+$$
+
+Alokacja proporcjonalna usuwa drugą część. Dla $n = 1$ warstwy dzielą wprost wartości $Z_1$, od których zależy wypłata, więc jest to od 77% do 88% całej wariancji.
+
+Alokacja optymalna daje więcej z dwóch powodów, które widać na rys. [-@fig-warstwy]. Po pierwsze, w części warstw wypłata zawsze wynosi zero: w 5 z 10 bez bariery, w 6 dla $C = 150$ i w 7 dla $C = 120$. Alokacja proporcjonalna wysyła tam od 50% do 70% symulacji, a optymalna tylko po 10 na warstwę. Po drugie, najwięcej symulacji dostaje warstwa, w której wypłaty różnią się najbardziej.
+
+```{python}
+#| label: fig-warstwy
+#| fig-cap: "Wypłata w kolejnych warstwach (u góry) i liczba symulacji w warstwie (na dole) dla $n = 1$ i $N = 100\\,000$. Warstwy są ustawione od najmniejszych do największych $Z_1$. Szare tło oznacza warstwy, w których wypłata zawsze wynosi zero."
+rys_wyplaty_w_warstwach()
+```
+
+## Wybór liczby warstw i wielkości pilotażu
+
+W tabelach używamy $m = 10$ warstw. Dla $n = 1$ nie jest to wybór najlepszy: na rys. [-@fig-liczba-warstw] redukcja rośnie wraz z $m$, a przy alokacji optymalnej dochodzi do ok. 500 dla $m = 50$. Na warstwę przypada wtedy nadal 200 symulacji pilotażowych. Dla $n = 50$ liczba warstw nie ma wyraźnego wpływu. Zostajemy przy $m = 10$, bo celem jest porównanie metod przy tych samych ustawieniach dla każdego $n$, a nie znalezienie największej redukcji.
+
+```{python}
+#| label: fig-liczba-warstw
+#| fig-cap: "Redukcja wariancji w zależności od liczby warstw dla $C = \\infty$ i $N = 100\\,000$. Oś pionowa jest logarytmiczna tylko dla $n = 1$. Odchylenie standardowe redukcji jest mniejsze niż znaczniki."
+rys_liczba_warstw_panele()
+```
+
+Pilotaż zabiera symulacje estymatorowi, ale gdy jest za mały, źle szacuje $\sigma_i$. W tab. [-@tbl-pilotaz] porównujemy przypadek łatwy, czyli $n = 1$ bez bariery, z trudnym, czyli $n = 50$ i $C = 120$, w którym opcja często przepada i niezerowe wypłaty są rzadkie.
+
+```{python}
+#| label: tbl-pilotaz
+#| tbl-cap: "Redukcja wariancji przy alokacji optymalnej dla różnej wielkości pilotażu, podanej jako część $N$ = 100 000, dla $m = 10$ warstw. Odchylenie standardowe redukcji nie przekracza 0,3 w pierwszym wierszu i 0,04 w drugim."
+t = pd.read_csv("wyniki/tab_pilotaz_M20.csv").dropna().set_index(["n", "pilotaz"])["redukcja"]
+wiersze = [["$n = 1$, $C = \\infty$"] + [liczba(x, 1) for x in t.loc[1]],
+           ["$n = 50$, $C = 120$"] + [liczba(x, 2) for x in t.loc[50]]]
+naglowki = [f"{100 * czesc:g}%".replace(".", ",") for czesc in t.loc[1].index]
+pokaz(wiersze, ["wielkość pilotażu"] + naglowki, [6] + [3] * len(naglowki))
+```
+
+W łatwym przypadku wystarcza pilotaż 1%. W trudnym pilotaż 0,5%, czyli 50 symulacji na warstwę, zawodzi: w niektórych warstwach nie trafia na żadną niezerową wypłatę i te warstwy dostają potem za mało symulacji. Wybraliśmy 10%. Redukcja jest wtedy o 4–9% mniejsza niż przy najlepszym pilotażu z tabeli, ale 1000 symulacji na warstwę daje zapas bezpieczeństwa.
+
+# Wpływ bariery na cenę opcji
+
+Cenę opcji europejskiej i barierowej porównujemy dla $n = 1, 2, 5, 10, 20, 50$, czyli od jednego sprawdzenia na koniec roku do mniej więcej jednego w tygodniu. Używamy zmiennych antytetycznych, bo przy naszych parametrach nigdy nie zwiększają wariancji.
+
+```{python}
+#| label: fig-cena
+#| fig-cap: "Cena opcji i odsetek symulacji, w których opcja przepada, w zależności od liczby sprawdzeń bariery (oś logarytmiczna). Ceny mają 95-procentowe przedziały ufności, które dla $C = 150$ i $C = 120$ są mniejsze niż znaczniki."
+rys_cena()
+```
+
+Cena opcji europejskiej nie zależy od $n$, bo sprawdzanie ceny w ciągu roku niczego w niej nie zmienia. Zgodnie z tym każdy z sześciu przedziałów ufności na rys. [-@fig-cena] zawiera dokładną cenę 16,263.
+
+Opcja barierowa jest tańsza, bo jej wypłata nigdy nie jest większa niż opcji europejskiej, a z dodatnim prawdopodobieństwem przepada. Dla badanych $n$ cena maleje wraz z $n$: dla $C = 150$ z 7,167 do 4,643, czyli o 35%, a dla $C = 120$ z 1,748 do 0,454, czyli o 74%. Przy większej liczbie sprawdzeń łatwiej wykryć, że cena akcji przekroczyła barierę. Kolejne sprawdzenia zmieniają jednak coraz mniej.
+
+Spadek ceny jest większy, niż sugeruje sama częstość, z jaką opcja przepada. Dla $C = 150$ i $n = 50$ opcja przepada w 21% symulacji, ale jest o 71% tańsza od europejskiej. Przepadają bowiem te przebiegi, w których akcja mocno zdrożała, a to one dają największe wypłaty. Opcja europejska nie ma górnego ograniczenia wypłaty, a barierowa ma.
+
+# Porównanie metod dla $n > 1$
+
+Powtarzamy porównanie z rozdziału 3 dla większej liczby sprawdzeń. Bariery i liczba symulacji są takie same, ale stratyfikacja używa teraz pierścieni. Wyniki dla wszystkich $n$ pokazuje rys. [-@fig-redukcja], a dokładne liczby dla $n = 20$ i $n = 50$ tab. [-@tbl-n2050-europejska], [-@tbl-n2050-150] i [-@tbl-n2050-120]. Odchylenie standardowe redukcji to najwyżej 0,01, a średniej ceny 0,02.
+
+```{python}
+#| label: fig-redukcja
+#| fig-cap: "Redukcja wariancji w zależności od liczby sprawdzeń bariery (osie logarytmiczne). Linie stratyfikacji dotyczą pierścieni, a duże znaczniki przedziałów dla $n = 1$."
+rys_redukcja()
+```
+
+```{python}
+#| label: tbl-n2050-europejska
+#| tbl-cap: "Porównanie metod dla $n = 20$ i $n = 50$, bez bariery, $N$ = 100 000."
+tabela_n20_n50(np.inf)
+```
+
+Bez bariery najlepsza jest zmienna kontrolna z redukcją ok. 3, a zmienne antytetyczne dają ok. 1,6. To tyle samo co dla $n = 1$, bo wypłata zależy tylko od $B(1)$. Stratyfikacja przestaje pomagać.
+
+```{python}
+#| label: tbl-n2050-150
+#| tbl-cap: "Porównanie metod dla $n = 20$ i $n = 50$, $C = 150$, $N$ = 100 000."
+tabela_n20_n50(150)
+```
+
+Z barierą $C = 150$ najlepsze są zmienne antytetyczne, ale redukcja wynosi tylko ok. 1,3. Zmienna kontrolna daje ok. 1,1, a stratyfikacja z alokacją optymalną zwiększa wariancję.
+
+```{python}
+#| label: tbl-n2050-120
+#| tbl-cap: "Porównanie metod dla $n = 20$ i $n = 50$, $C = 120$, $N$ = 100 000."
+tabela_n20_n50(120)
+```
+
+Przy $C = 120$ żadna metoda nie daje redukcji większej niż 1,06. W tym przypadku wystarczy zwykłe Monte Carlo.
+
+**Stratyfikacja** pomaga tym mniej, im większe jest $n$. Główną przyczyną jest kształt warstw. Gdy dla $n = 1$ i $C = \infty$ zamiast przedziałów użyliśmy pierścieni, redukcja wariancji przy alokacji optymalnej spadła z 34 do 2,3. Dla większych $n$ maleje dalej: do 1,5 dla $n = 2$ i 1,1 dla $n = 5$.
+
+Wyjaśnia to dekompozycja wariancji z rozdziału 3. Pierścień ustala tylko długość wektora $Z$, a cena akcji na koniec roku zależy od sumy jego współrzędnych, czyli głównie od kierunku. Dla dużych $n$ średnie wypłaty w pierścieniach są prawie równe i wariancja między warstwami jest bliska zera. Alokacja proporcjonalna nie ma więc czego usunąć i daje redukcję ok. 1. Odchylenia $\sigma_i$ też są prawie równe, więc alokacja optymalna dzieli symulacje podobnie jak proporcjonalna, ale traci 10% z nich na pilotaż. Dlatego jej redukcja spada do 0,90–0,96. Ze wzoru na jej wariancję wynika, że przy dokładnie znanych $\sigma_i$ nie spadłaby poniżej 0,9. Gdy pilotaż źle oszacuje $\sigma_i$, może być jednak dużo mniejsza, co pokazuje tab. [-@tbl-pilotaz].
+
+**Zmienna kontrolna i zmienne antytetyczne** działają tak samo jak dla $n = 1$ i obowiązują dla nich te same wzory na redukcję. Z barierą wypłata zależy jednak od całego przebiegu ceny. Korelacja z $B(1)$ słabnie, a cena maleje w porównaniu z rozrzutem wypłat, dlatego obie redukcje spadają.
+
+# Wnioski
+
+Nie ma jednej najlepszej metody. O skuteczności decyduje to, czy metoda wykorzystuje wielkość, od której naprawdę zależy wypłata.
+
+- **Stratyfikacja** jest najlepsza dla $n = 1$, bo dzieli wprost wartości $Z_1$, od których zależy wypłata. Z alokacją optymalną i $m = 10$ warstwami zmniejsza wariancję od 14 do 34 razy, a większe $m$ daje jeszcze więcej. Dla dużych $n$ warstwy oparte na długości wektora $Z$ nie pomagają: alokacja proporcjonalna daje redukcję ok. 1, a optymalna przez koszt pilotażu ok. 0,9.
+- **Zmienna kontrolna** jest najlepsza dla opcji bez bariery przy $n > 1$: redukcja wynosi ok. 3 niezależnie od $n$. Z barierą jej redukcja spada do 1,1–1,25 dla $C = 150$ i do ok. 1 dla $C = 120$.
+- **Zmienne antytetyczne** dają niewielki zysk, ale przy naszych parametrach nigdy nie zwiększają wariancji. Redukcja wynosi ok. 1,6 bez bariery, od 1,3 do 1,5 dla $C = 150$ i od 1,05 do 1,2 dla $C = 120$. Dla opcji barierowej przy wielu sprawdzeniach są najlepszą z porównanych metod.
+
+Opcja barierowa jest tańsza od europejskiej, a różnica rośnie, gdy bariera leży niżej i gdy jest częściej sprawdzana. Dla $C = 120$ i $n = 50$ cena wynosi 0,454 zamiast 16,263, bo opcja traci właśnie te wypłaty, które są największe.

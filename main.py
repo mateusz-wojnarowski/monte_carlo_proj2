@@ -114,7 +114,7 @@ def pokrycie(ceny, bledy, cena_dokladna):
 
 
 
-#n=1
+#n=1 obie claude
 def cena_dokladna_n1(C):
     sigma = np.sqrt(sigma2)
     d1=(-np.log(K/S_0)+r+sigma2/2)/sigma

@@ -17,7 +17,7 @@ def zapisz(tabela, nazwa):
     print(tabela.to_string())
 
 
-#licz tabela M:claude
+#licz tabela M i tabelke pokrycia:claude
 def licz_tabele_M(przypadki, N, n, C, M):
     """Cena, wariancja estymatora i redukcja wariancji dla kazdego przypadku, z M uruchomien.
 
